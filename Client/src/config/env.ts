@@ -59,10 +59,12 @@ export const serviceUrls = {
 /** Routes the steps link to. Defaults match the platform's standard mount routes. */
 export const moduleRoutes = {
 	platformConfig: readRoute(import.meta.env.VITE_PLATFORMCONFIG_ROUTE, '/platform-config'),
-	useCase: readRoute(import.meta.env.VITE_USECASE_ROUTE, '/usecase'),
 	access: readRoute(import.meta.env.VITE_ACCESS_ROUTE, '/access'),
 	instance: readRoute(import.meta.env.VITE_INSTANCE_ROUTE, '/instance'),
 } as const
+
+/** The use case view of the Platform Config module, where use cases are created and changed. */
+export const manageUseCasesRoute = `${moduleRoutes.platformConfig}?view=usecases`
 
 /**
  * Demo data is only ever loaded on a local machine, so the affordance is opt-in and

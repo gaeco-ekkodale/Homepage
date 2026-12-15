@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import HomePage from './pages/HomePage'
 import { PluginContextProvider } from './context/PluginContext'
 import { PluginProps } from './context/PluginProps'
+import ProgressSnackbar from './features/progress/ProgressSnackbar'
 import './index.css'
 
 /**
@@ -44,6 +45,7 @@ function App(pluginProps: PluginProps) {
 
 	return (
 		<QueryClientProvider client={queryClient}>
+			<ProgressSnackbar />
 			<PluginContextProvider pluginProps={pluginProps}>
 				<Routes>
 					<Route path='/*' element={<HomePage />} />

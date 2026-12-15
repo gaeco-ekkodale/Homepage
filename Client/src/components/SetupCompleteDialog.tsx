@@ -50,7 +50,7 @@ const SetupCompleteDialog = ({ open, onAcknowledge }: { open: boolean; onAcknowl
 			onClose={onAcknowledge}
 			maxWidth='xs'
 			fullWidth
-			PaperProps={{ sx: { borderRadius: 3 } }}
+			slotProps={{ paper: { sx: { borderRadius: 3 } } }}
 		>
 			<DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pb: 1 }}>
 				<CheckCircleRoundedIcon sx={{ color: '#059666' }} />

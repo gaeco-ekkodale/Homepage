@@ -9,26 +9,28 @@
 // under that license.
 
 import { useCallback, useMemo } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from 'react-oidc-context'
 
 import {
 	GraphSummary,
 	ProbeError,
 	UseCaseSummary,
-	countAccessRights,
 	countGuidelines,
 	countOntologies,
+	getAccessRuleUseCases,
+	getInstanceUseCaseIds,
 	getUseCases,
 	summariseUseCaseGraph,
 } from '../api/probe'
 import { serviceUrls } from '../config/env'
+import { idsToProbe } from './graphAvailability'
 
 /**
  * The setup steps of the platform, in the order they build on each other.
  *
  * Creating instances is deliberately not one of them: uploading a data model, adding a
- * UseCase and granting permissions prepare the platform to hold data, and once they are
+ * UseCase and setting up its access rights prepare the platform to hold data, and once they are
  * done the setup is over. A platform without instances is finished, just empty - so the
  * graph is still read (the start page leads into it per UseCase), but it is never a step.
  */
@@ -57,23 +59,40 @@ export type PlatformReadiness = {
 	 * user's own progress - on a shared or demo stack it usually was not.
 	 */
 	isSetupComplete: boolean
-	/** The configured use cases, in the order the service returned them. */
+	/**
+	 * The use cases the user sees, in the order the service returned them: all of them for an
+	 * admin of the access rights (and while the Access service cannot tell), otherwise those in
+	 * which one of the user's groups has access rights.
+	 */
 	useCases: UseCaseSummary[]
+	/** The user administers the access rights, as the Access service decides. */
+	isAdmin: boolean
+	/**
+	 * The ids (lower case) of the use cases with access rights, or undefined while the Access
+	 * service has not answered or cannot be asked.
+	 */
+	useCasesWithRules: ReadonlySet<string> | undefined
+	/**
+	 * The ids (lower case) of the use cases the Instance app opens for the user, or undefined when
+	 * the Instance service is not configured or did not answer.
+	 */
+	useCasesInGraph: ReadonlySet<string> | undefined
 	/**
 	 * What each probed use case's graph holds, keyed by use case id. Only the use cases in
 	 * `probedUseCaseIds` appear; the rest are deliberately not requested.
 	 */
 	graphSummaries: Record<string, GraphSummary>
-	/** The use cases the graph probe covers - see MAX_USE_CASES_PROBED. */
+	/** The use cases the graph probe covers: the first the Instance app opens - see MAX_USE_CASES_PROBED. */
 	probedUseCaseIds: string[]
-	/** True while the graph probe has not answered yet. */
-	isGraphSummaryPending: boolean
+	/** The probed use cases whose counts have not arrived yet; each card fills in on its own. */
+	pendingGraphSummaryIds: ReadonlySet<string>
+	/** True while the use case list (or the Access or Instance service filtering it) has not answered yet. */
+	isUseCasesPending: boolean
 	/** At least one probe is still in flight. */
 	isChecking: boolean
 	/**
-	 * Every step has a verdict. Until then the page must not decide what to render:
-	 * "not done yet" and "not checked yet" look identical from the outside, and acting on
-	 * the first would flash the checklist before the finished state appears.
+	 * Every step has a verdict. Decisions on the setup state wait for it: "not done yet" and
+	 * "not checked yet" look identical from the outside.
 	 */
 	isSettled: boolean
 	/** Re-runs every probe. Nothing is cached as progress, so this is the only "state". */
@@ -81,9 +100,9 @@ export type PlatformReadiness = {
 }
 
 /**
- * The instance graph is addressable per use case only, so it is read through the use cases
- * from step 2 - one request each. The cap keeps the page at a fixed request budget: without
- * it, an installation with fifty use cases would fire fifty graph requests on every mount.
+ * The instance counts are addressable per use case only, so they are read through the use
+ * cases from step 2 - one request each. The cap keeps the page at a fixed request budget:
+ * without it, an installation with fifty use cases would fire fifty requests on every mount.
  * Use cases beyond the cap are still listed, just without their counts.
  */
 const MAX_USE_CASES_PROBED = 5
@@ -141,49 +160,53 @@ export const usePlatformReadiness = (): PlatformReadiness => {
 		staleTime: STALE_TIME_MS,
 	})
 
-	const accessRights = useQuery({
-		queryKey: [QUERY_ROOT, 'accessrights', hasToken],
-		queryFn: ({ signal }) => countAccessRights({ baseUrl: serviceUrls.access!, token, signal }),
+	const accessRules = useQuery({
+		queryKey: [QUERY_ROOT, 'accessrules', hasToken],
+		queryFn: ({ signal }) => getAccessRuleUseCases({ baseUrl: serviceUrls.access!, token, signal }),
 		enabled: !!serviceUrls.access,
 		retry: false,
 		staleTime: STALE_TIME_MS,
 	})
 
-	const probedUseCaseIds = useMemo(
-		() => (useCases.data ?? []).slice(0, MAX_USE_CASES_PROBED).map(useCase => useCase.id),
-		[useCases.data]
-	)
-
-	const instances = useQuery({
-		queryKey: [QUERY_ROOT, 'instances', hasToken, probedUseCaseIds],
-		queryFn: async ({ signal }) => {
-			const results = await Promise.allSettled(
-				probedUseCaseIds.map(id =>
-					summariseUseCaseGraph(id, { baseUrl: serviceUrls.instance!, token, signal })
-				)
-			)
-
-			// Keyed by use case: the start page shows each graph on its own card, so the
-			// per-use-case shape is what is needed, not a total.
-			const summaries: Record<string, GraphSummary> = {}
-			results.forEach((result, index) => {
-				if (result.status === 'fulfilled') summaries[probedUseCaseIds[index]] = result.value
-			})
-
-			// Every use case failed => report it as unreachable rather than as "no data".
-			if (Object.keys(summaries).length === 0) {
-				const firstRejection = results.find(
-					(result): result is PromiseRejectedResult => result.status === 'rejected'
-				)
-				throw firstRejection?.reason ??
-					new ProbeError('network', 'Instance graph could not be read')
-			}
-
-			return summaries
-		},
-		enabled: !!serviceUrls.instance && probedUseCaseIds.length > 0,
+	// The use cases the Instance app opens: it refuses those not assigned to it in Platform Config.
+	const instanceUseCases = useQuery({
+		queryKey: [QUERY_ROOT, 'instanceusecases', hasToken],
+		queryFn: ({ signal }) => getInstanceUseCaseIds({ baseUrl: serviceUrls.instance!, token, signal }),
+		enabled: !!serviceUrls.instance,
 		retry: false,
 		staleTime: STALE_TIME_MS,
+	})
+
+	// Waits for the Access and the Instance service, so a user's cards do not first show and then
+	// vanish or lose their link. One that cannot be asked filters nothing: the Instance service still
+	// checks what the user may read.
+	const isAccessPending = !!serviceUrls.access && accessRules.isPending
+	const isInstancePending = !!serviceUrls.instance && instanceUseCases.isPending
+	const access = accessRules.data
+	const useCasesInGraph = instanceUseCases.data
+	const visibleUseCases = useMemo(() => {
+		if (isAccessPending || isInstancePending) return []
+		const all = useCases.data ?? []
+		if (!access || access.isAdmin) return all
+		return all.filter(useCase => access.useCaseIds.has(useCase.id.toLowerCase()))
+	}, [isAccessPending, isInstancePending, access, useCases.data])
+
+	const probedUseCaseIds = useMemo(
+		() => idsToProbe(visibleUseCases, useCasesInGraph, MAX_USE_CASES_PROBED),
+		[visibleUseCases, useCasesInGraph]
+	)
+
+	// One query per use case, so each card fills in as soon as its own counts arrive instead
+	// of waiting for the slowest use case.
+	const graphQueries = useQueries({
+		queries: probedUseCaseIds.map(id => ({
+			queryKey: [QUERY_ROOT, 'instances', hasToken, id],
+			queryFn: ({ signal }: { signal: AbortSignal }) =>
+				summariseUseCaseGraph(id, { baseUrl: serviceUrls.instance!, token, signal }),
+			enabled: !!serviceUrls.instance,
+			retry: false,
+			staleTime: STALE_TIME_MS,
+		})),
 	})
 
 	const statuses = useMemo<Record<StepId, StepStatus>>(() => {
@@ -245,14 +268,24 @@ export const usePlatformReadiness = (): PlatformReadiness => {
 		// ---- Step 3: permissions -------------------------------------------------------
 		const permissions = ((): StepStatus => {
 			if (!serviceUrls.access) return status('unknown', 'Access service not configured')
-			if (accessRights.error)
-				return status('unreachable', `Access service: ${failureDetail(accessRights.error)}`)
-			if (accessRights.isPending) return status('checking', 'Checking…')
+			if (accessRules.error)
+				return status('unreachable', `Access service: ${failureDetail(accessRules.error)}`)
+			if (accessRules.isPending) return status('checking', 'Checking…')
+			if (useCases.isPending && serviceUrls.useCase) return status('checking', 'Checking…')
 
-			const count = accessRights.data ?? 0
+			const all = useCases.data ?? []
+			const withRules = accessRules.data?.useCaseIds
+			const count = all.filter(useCase => withRules?.has(useCase.id.toLowerCase())).length
+			const ofUseCases = `${count} of ${plural(all.length, 'UseCase')}`
+			// Only an admin learns about the rights of every group. For anyone else no rights of
+			// their own say nothing about the setup, so that is not an open step.
+			if (!accessRules.data?.isAdmin)
+				return count > 0
+					? status('done', `Your groups have access rights in ${ofUseCases}`)
+					: status('unknown', 'None of your user groups has access rights yet')
 			return count > 0
-				? status('done', plural(count, 'access right'))
-				: status('open', 'No access right configured yet')
+				? status('done', `Access rights in ${ofUseCases}`)
+				: status('open', 'No UseCase has access rights yet')
 		})()
 
 		return { dataModel, useCases: useCasesStatus, permissions }
@@ -266,9 +299,9 @@ export const usePlatformReadiness = (): PlatformReadiness => {
 		useCases.data,
 		useCases.error,
 		useCases.isPending,
-		accessRights.data,
-		accessRights.error,
-		accessRights.isPending,
+		accessRules.data,
+		accessRules.error,
+		accessRules.isPending,
 	])
 
 	const refresh = useCallback(() => {
@@ -281,18 +314,28 @@ export const usePlatformReadiness = (): PlatformReadiness => {
 
 	// A disabled query reports isPending forever, so the fetch status has to be checked as
 	// well - otherwise a card would show "reading" for a request that never starts.
-	const isGraphSummaryPending = instances.isPending && instances.fetchStatus !== 'idle'
+	const graphSummaries: Record<string, GraphSummary> = {}
+	const pendingGraphSummaryIds = new Set<string>()
+	graphQueries.forEach((query, index) => {
+		const id = probedUseCaseIds[index]
+		if (query.data) graphSummaries[id] = query.data
+		else if (query.isPending && query.fetchStatus !== 'idle') pendingGraphSummaryIds.add(id)
+	})
 
 	return {
 		statuses,
 		isSetupComplete: stepStatuses.every(step => step.kind === 'done'),
-		useCases: useCases.data ?? [],
-		graphSummaries: instances.data ?? {},
+		useCases: visibleUseCases,
+		isAdmin: access?.isAdmin ?? false,
+		useCasesWithRules: access?.useCaseIds,
+		useCasesInGraph,
+		graphSummaries,
 		probedUseCaseIds,
-		isGraphSummaryPending,
+		pendingGraphSummaryIds,
+		isUseCasesPending: (!!serviceUrls.useCase && useCases.isPending) || isAccessPending || isInstancePending,
 		// Counts the graph probe too, so the refresh button keeps spinning while the cards
 		// are still filling in.
-		isChecking: isSetupChecking || isGraphSummaryPending,
+		isChecking: isSetupChecking || isInstancePending || pendingGraphSummaryIds.size > 0,
 		// Deliberately not waiting for the graph probe: what it returns decides how the
 		// cards look, never whether the setup is done, and the cards carry their own
 		// loading state. Waiting for it would delay the whole page for nothing.

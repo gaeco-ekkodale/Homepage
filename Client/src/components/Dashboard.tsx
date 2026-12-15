@@ -12,19 +12,31 @@ import { Link } from 'react-router-dom'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import ChecklistRoundedIcon from '@mui/icons-material/ChecklistRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded'
 
 import UseCaseCard from './UseCaseCard'
 import WelcomeView from './WelcomeView'
 import { GraphSummary, UseCaseSummary } from '../api/probe'
+import { opensInGraph } from '../hooks/graphAvailability'
 import { StepId, StepStatus } from '../hooks/usePlatformReadiness'
-import { moduleRoutes } from '../config/env'
+import { manageUseCasesRoute, moduleRoutes } from '../config/env'
 
 export type DashboardProps = {
+	/** The use cases the user sees: all for an admin, otherwise those with rights of the user's groups. */
 	useCases: UseCaseSummary[]
+	/** The user administers the access rights and is offered to set up the missing ones. */
+	isAdmin: boolean
+	/** The ids (lower case) of the use cases with access rights; undefined while unknown. */
+	useCasesWithRules: ReadonlySet<string> | undefined
+	/** The ids (lower case) of the use cases the Instance app opens; undefined while unknown. */
+	useCasesInGraph: ReadonlySet<string> | undefined
 	graphSummaries: Record<string, GraphSummary>
 	/** Which use cases the graph probe covers; the rest are shown without counts. */
 	probedUseCaseIds: string[]
-	isGraphSummaryPending: boolean
+	/** The probed use cases whose counts are still being read. */
+	pendingGraphSummaryIds: ReadonlySet<string>
+	/** The use case list has not answered yet: placeholder cards instead of the empty page. */
+	isUseCasesPending: boolean
 	statuses: Record<StepId, StepStatus>
 	isChecking: boolean
 	refresh: () => void
@@ -32,52 +44,57 @@ export type DashboardProps = {
 	onShowChecklist: () => void
 }
 
-/** A one-line fact about the platform, linking to the module that owns it. */
-const SummaryTile = ({
-	label,
-	value,
-	cta,
-	route,
-}: {
-	label: string
-	value: string
-	cta: string
-	route: string
-}) => (
-	<div className='min-w-56 flex-1 rounded-xl border border-slate-200 bg-white p-4 shadow-sm'>
-		<p className='text-xs font-semibold tracking-wide text-slate-500 uppercase'>{label}</p>
-		<p className='mt-1 text-sm break-words text-slate-800'>{value}</p>
-		<Link
-			to={route}
-			className='mt-2 inline-block text-xs font-medium text-slate-500 underline hover:text-slate-800'
-		>
-			{cta}
-		</Link>
-	</div>
-)
+/** The rights page of the Access module with one use case chosen. */
+const accessRouteFor = (useCaseId: string) =>
+	`${moduleRoutes.access}?useCase=${encodeURIComponent(useCaseId)}`
+
+/** The use case in the UseCases view of Platform Config, where its apps are assigned. */
+const assignAppsRouteFor = (useCaseId: string) =>
+	`${manageUseCasesRoute}&usecase=${encodeURIComponent(useCaseId)}`
 
 /**
  * The everyday start page, shown once the setup is complete and acknowledged.
  *
  * Deliberately not a metrics page. Counting things the user already knows about would be
  * decoration; what earns the space is that every use case is a link straight into its own
- * graph, which the app menu cannot offer - it only knows modules, not content.
+ * graph, which the app menu cannot offer - it only knows modules, not content. An admin of
+ * the access rights sees every use case and, where a use case has no rights yet, the way to
+ * set them up; everyone else sees the use cases their groups have rights in. A use case the
+ * Instance app does not open - not assigned to it, or without rights of the user's groups - stays
+ * listed without the link into the graph, so it does not lead into a refusal.
  */
 const Dashboard = ({
 	useCases,
+	isAdmin,
+	useCasesWithRules,
+	useCasesInGraph,
 	graphSummaries,
 	probedUseCaseIds,
-	isGraphSummaryPending,
+	pendingGraphSummaryIds,
+	isUseCasesPending,
 	statuses,
 	isChecking,
 	refresh,
 	onShowChecklist,
 }: DashboardProps) => {
 	// Without a single use case there is nothing to lead into, and the plain welcome page
-	// is the honest answer. Reachable when the setup was completed and then torn down.
-	if (useCases.length === 0) return <WelcomeView />
-
-	const probed = new Set(probedUseCaseIds)
+	// is the honest answer. Reachable when the setup was completed and then torn down. Only
+	// when the service said so: one that did not answer says nothing about the use cases.
+	if (statuses.useCases.kind === 'open') return <WelcomeView />
+	const useCasesProblem =
+		statuses.useCases.kind === 'unreachable' || statuses.useCases.kind === 'unknown'
+			? statuses.useCases.detail
+			: null
+	// The Access service decides who sees which use case. Without its answer every use case is
+	// listed; the Instance service still refuses what the user may not read.
+	const accessProblem =
+		statuses.permissions.kind === 'unreachable' ? statuses.permissions.detail : null
+	const hasNoUseCaseOfItsOwn =
+		!isUseCasesPending &&
+		!useCasesProblem &&
+		useCases.length === 0 &&
+		statuses.useCases.kind === 'done'
+	const inGraphCount = useCases.filter(useCase => opensInGraph(useCasesInGraph, useCase.id)).length
 
 	return (
 		// Typography pinned and min-h-full for the same reasons as on the checklist page:
@@ -95,6 +112,16 @@ const Dashboard = ({
 						</p>
 					</div>
 					<div className='flex shrink-0 flex-wrap gap-2'>
+						{isAdmin && (
+							<Link
+								to={moduleRoutes.platformConfig}
+								title='Platform Config'
+								aria-label='Platform Config'
+								className='hover:text-primary inline-flex shrink-0 items-center rounded-md border border-slate-300 bg-white px-2.5 py-2 text-slate-700 transition hover:bg-slate-100'
+							>
+								<SettingsRoundedIcon fontSize='small' aria-hidden='true' />
+							</Link>
+						)}
 						<button
 							type='button'
 							onClick={refresh}
@@ -116,57 +143,85 @@ const Dashboard = ({
 						<h2 className='text-sm font-semibold tracking-wide text-slate-700 uppercase'>
 							Your UseCases
 						</h2>
-						<Link
-							to={moduleRoutes.useCase}
-							className='inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-500 underline hover:text-slate-800'
-						>
-							<AddRoundedIcon fontSize='inherit' aria-hidden='true' />
-							Manage UseCases
-						</Link>
+						{isAdmin && (
+							<Link
+								to={manageUseCasesRoute}
+								className='inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-500 underline hover:text-slate-800'
+							>
+								<AddRoundedIcon fontSize='inherit' aria-hidden='true' />
+								Manage UseCases
+							</Link>
+						)}
 					</div>
 
 					<ul className='mt-3 flex list-none flex-wrap gap-4'>
-						{useCases.map(useCase => (
-							<UseCaseCard
-								key={useCase.id}
-								useCase={useCase}
-								summary={graphSummaries[useCase.id]}
-								// Only the probed use cases are ever loading. For the others the
-								// counts are not coming at all, and the card must say so instead
-								// of spinning forever.
-								isPending={isGraphSummaryPending && probed.has(useCase.id)}
-								instanceRoute={moduleRoutes.instance}
-							/>
-						))}
+						{isUseCasesPending &&
+							[0, 1].map(placeholder => (
+								<li
+									key={placeholder}
+									aria-hidden='true'
+									className='flex h-36 min-w-72 flex-1 animate-pulse flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm'
+								>
+									<div className='h-4 w-1/2 rounded bg-slate-200' />
+									<div className='h-3 w-3/4 rounded bg-slate-100' />
+									<div className='h-3 w-1/3 rounded bg-slate-100' />
+								</li>
+							))}
+						{useCases.map(useCase => {
+							const inGraph = opensInGraph(useCasesInGraph, useCase.id)
+							const hasNoRules =
+								isAdmin && !!useCasesWithRules && !useCasesWithRules.has(useCase.id.toLowerCase())
+							return (
+								<UseCaseCard
+									key={useCase.id}
+									useCase={useCase}
+									summary={graphSummaries[useCase.id]}
+									// Only the probed use cases are ever loading. For the others the
+									// counts are not coming at all, and the card must say so instead
+									// of spinning forever.
+									isPending={pendingGraphSummaryIds.has(useCase.id)}
+									instanceRoute={inGraph ? moduleRoutes.instance : undefined}
+									setUpAccessRoute={hasNoRules ? accessRouteFor(useCase.id) : undefined}
+									// Without rights the Instance app lists no use case; the rights come first.
+									assignAppsRoute={
+										!inGraph && isAdmin && !hasNoRules ? assignAppsRouteFor(useCase.id) : undefined
+									}
+								/>
+							)
+						})}
 					</ul>
 
-					{useCases.length > probedUseCaseIds.length && (
+					{hasNoUseCaseOfItsOwn && (
+						<p className='mt-3 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600'>
+							None of your user groups has access rights in a UseCase yet. Ask an administrator to
+							grant them.
+						</p>
+					)}
+
+					{accessProblem && (
+						<p
+							role='alert'
+							className='mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800'
+						>
+							{accessProblem}. Every UseCase is listed, also those you may not have access to.
+						</p>
+					)}
+
+					{useCasesProblem && (
+						<p
+							role='alert'
+							className='mt-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700'
+						>
+							{useCasesProblem}. Refresh to try again.
+						</p>
+					)}
+
+					{inGraphCount > probedUseCaseIds.length && (
 						<p className='mt-3 text-xs text-slate-500'>
 							Contents are read for the first {probedUseCaseIds.length} UseCases only — each one
 							costs a separate request. Open a UseCase to see everything it holds.
 						</p>
 					)}
-				</section>
-
-				{/* ---- What the data rests on --------------------------------------- */}
-				<section className='mt-8'>
-					<h2 className='text-sm font-semibold tracking-wide text-slate-700 uppercase'>
-						Platform
-					</h2>
-					<div className='mt-3 flex flex-wrap gap-4'>
-						<SummaryTile
-							label='Data model'
-							value={statuses.dataModel.detail}
-							cta='Platform Config'
-							route={moduleRoutes.platformConfig}
-						/>
-						<SummaryTile
-							label='Permissions'
-							value={statuses.permissions.detail}
-							cta='Access Rights'
-							route={moduleRoutes.access}
-						/>
-					</div>
 				</section>
 
 				{/* Kept quiet and out of the way: needed rarely, and never by someone who just

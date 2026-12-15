@@ -28,10 +28,10 @@ const DemoDataHint = () => (
 			in one go instead of doing the steps by hand.
 		</p>
 		<pre className='mt-3 overflow-x-auto rounded-md bg-white/70 px-3 py-2 text-xs text-indigo-950'>
-			<code>cd _docker &amp;&amp; python setup-demo-data.py</code>
+			<code>python demodata/setup-demo-data.py</code>
 		</pre>
 		<p className='mt-2 text-xs text-indigo-800'>
-			Details in <code>_docker/setup-demo-data.md</code> of the deployment repository. Reload
+			Details in <code>demodata/setup-demo-data.md</code> of the deployment repository. Reload
 			this page afterwards - the checklist re-reads the services, it stores nothing.
 		</p>
 	</section>

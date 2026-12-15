@@ -17,85 +17,43 @@ gaeco (Graphs for Architecture, Engineering, Construction, Operations) is an eve
 
 > This project is licensed under the [Source Available](LICENSE.md). Source code is viewable and usable; commercial use is restricted.
 
----
+# Homepage
 
-The start page of the gaeco platform, delivered as a micro-frontend. It shows the four setup steps
-of the platform and derives the status of each step live from the services involved.
+The Homepage (`core-homepage`) is the start page the [PluginHost](https://github.com/gaeco-ekkodale/PluginHost)
+shows at `/`. For an admin of a new platform it is a setup checklist of three steps (data model, use
+case, access rights) whose status it reads live from the services; once the setup is done, and for
+everyone else, it lists the user's use cases with what their graph holds. It stores no data of its
+own. It is a client only: there is no server.
 
-Client-only service - there is no `Server/`.
+## Running it
 
-## Project Structure
+The Homepage is part of the gaeco platform and runs as the package `core-homepage`. To run the
+platform, follow the [quick start](https://github.com/gaeco-ekkodale/gaeco).
 
-- **Client**: React micro-frontend (exposed as `./App` via Module Federation)
-- **build**: Build configuration using the NUKE build system
-- **\_docker**: Compose definition, env schemas and the App Registry package manifest
-- **\_pipeline**: Azure DevOps CI/CD pipeline configurations
+## Develop locally
 
-## Integration into PluginHost
+Requirements: Node.js, Docker for the image, the .NET SDK only for the NUKE build.
 
-PluginHost picks the start page plugin by **substring match on the plugin id** and renders it at
-route `/` instead of its own built-in start page
-(`PluginHost/Client/src/pages/hooks/usePlugins.ts`, `Mainpage.tsx`).
-
-The container label `app.mfe.id` therefore **must** contain `homepage`:
-
-```yaml
-labels:
-  "app.mfe.id": "homepage-client"
-  "app.mfe.displayName": "Homepage Client"
-  "app.mfe.description": "Homepage Client Application"
-  "app.mfe.iconPath": "/homepage.svg"
-  "app.mfe.entrypointPath": "/assets/remoteEntry.js"
-  "app.mfe.exposedModule": "App"
-  "app.mfe.route": "${MOUNT_ROUTE}"
+```bash
+cd _docker
+cp .env.example .env
+docker compose up -d --build         # the client on http://localhost:3136
 ```
-
-Get the id wrong and nothing breaks visibly - the plugin just appears as an ordinary module and
-PluginHost keeps showing its own start page.
-
-Note that PluginHost renders the start page plugin *without* passing plugin props, so the client
-must not depend on them.
-
-## Development Setup
-
-### Prerequisites
-
-- Node.js 20+
-- .NET SDK 8.0+ (only for the NUKE build)
-
-### Local Development
 
 ```bash
 cd Client
 npm ci
-npm run dev
+npm run dev                          # standalone on http://localhost:3136, settings in Client/.env
+npm run build && npm run lint && npm test
 ```
 
-The dev server runs on `http://localhost:3136`. See [`Client/README.md`](./Client/README.md) for the
-environment variables and for how the per-step status is derived.
+## Documentation
 
-## Docker / Deployment
+- [docs/user/](docs/user/README.md): the setup checklist and the start page
+- [docs/developer/](docs/developer/README.md): architecture, the calls it sends, configuration,
+  development
+- Platform: [user guide](https://github.com/gaeco-ekkodale/gaeco/tree/main/docs/user)
 
-```bash
-cd _docker
-docker compose -f docker-compose.yml -f docker-compose-override.yml up -d --build
-```
+## License
 
-The client is published on `HOMEPAGE_CLIENT_OUTERPORT` (default `3136`).
-
-The service ships as an App Registry package in two variants (Traefik-routed `server` and
-host-published `-local`), built and pushed by `_pipeline/CD_Package.yml` via the NUKE `PackageCD`
-target - identical to every other gaeco service.
-
-### Build via NUKE
-
-```bash
-./build.sh    # Linux/macOS
-.\build.ps1   # Windows
-```
-
-## Security
-
-Authentication is provided by the host (Keycloak OIDC). The readiness probes forward the shell's
-bearer token; a service that rejects it is reported as "not reachable / not authorized" rather than
-as "nothing configured yet".
+[Source Available](LICENSE.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).

@@ -9,7 +9,6 @@
 // under that license.
 
 import { useEffect, useState } from 'react'
-import { CircularProgress } from '@mui/material'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 
@@ -19,7 +18,7 @@ import DemoDataHint from '../components/DemoDataHint'
 import SetupCompleteDialog from '../components/SetupCompleteDialog'
 import { StepId, usePlatformReadiness } from '../hooks/usePlatformReadiness'
 import { useSetupAcknowledged } from '../hooks/useSetupAcknowledged'
-import { demoDataEnabled, moduleRoutes } from '../config/env'
+import { demoDataEnabled, manageUseCasesRoute, moduleRoutes } from '../config/env'
 
 /**
  * The setup order of the platform. Each step builds on the one before it, which is why
@@ -44,13 +43,13 @@ const STEPS: Array<Step & { id: StepId }> = [
 		title: 'Create a UseCase',
 		what: 'A context in which data is viewed and edited. Permissions and data both hang off it.',
 		cta: 'UseCases',
-		route: moduleRoutes.useCase,
+		route: manageUseCasesRoute,
 	},
 	{
 		id: 'permissions',
 		index: 3,
 		title: 'Assign permissions',
-		what: 'Per UseCase and user group, set read and write access down to the single property.',
+		what: 'Per UseCase and user group, set read and write access down to the single property. Users see the UseCases their groups have rights in.',
 		cta: 'Access Rights',
 		route: moduleRoutes.access,
 	},
@@ -61,23 +60,22 @@ const HomePage = () => {
 		statuses,
 		isSetupComplete,
 		useCases,
+		isAdmin,
+		useCasesWithRules,
+		useCasesInGraph,
 		graphSummaries,
 		probedUseCaseIds,
-		isGraphSummaryPending,
+		pendingGraphSummaryIds,
+		isUseCasesPending,
 		isChecking,
 		isSettled,
 		refresh,
 	} = usePlatformReadiness()
 	const { acknowledged, acknowledge, reset } = useSetupAcknowledged()
-	const [hasSettledOnce, setHasSettledOnce] = useState(false)
 	// The user asked to see the checklist again although the setup is finished. Kept in
 	// component state on purpose: revisiting is a one-off look, not a preference, so a
 	// reload lands on the start page again rather than on a checklist with nothing to do.
 	const [isChecklistRequested, setIsChecklistRequested] = useState(false)
-
-	useEffect(() => {
-		if (isSettled) setHasSettledOnce(true)
-	}, [isSettled])
 
 	// A step the services answered for and that genuinely holds nothing. Deliberately not
 	// "anything other than done": an unreachable or uncheckable step says nothing about the
@@ -94,28 +92,27 @@ const HomePage = () => {
 	const doneCount = STEPS.filter(step => statuses[step.id].kind === 'done').length
 	const progressPercent = Math.round((doneCount / STEPS.length) * 100)
 
-	// Hold everything back until the first round of probes has a verdict. Rendering the
-	// checklist while steps are still "checking" would show it for a few frames and then
-	// replace it with the finished state - visible as a flicker on every reload.
-	if (!hasSettledOnce) {
-		return (
-			<div className='flex min-h-full w-full items-center justify-center bg-slate-50'>
-				<CircularProgress />
-			</div>
-		)
-	}
-
-	// The setup is finished and confirmed, so the checklist has nothing left to say and the
-	// page turns into an entry point to the data instead - unless it was asked for again.
-	const isSetupFinished = isSetupComplete && acknowledged
+	// The page shows at once and fills in as the services answer. Which page it is follows the
+	// confirmed setup: whoever confirmed it gets the start page, also while the probes run or a
+	// service does not answer (its tile says so); everyone else the checklist with its steps
+	// being checked. Only a step found open brings the checklist back (and the effect above
+	// takes the confirmation back).
+	// The setup is the admins' business: a non-admin, as soon as the Access service says so,
+	// gets the start page and never the checklist he cannot complete.
+	const isNonAdmin = useCasesWithRules !== undefined && !isAdmin
+	const isSetupFinished = isNonAdmin || (acknowledged && !hasOpenStep)
 
 	if (isSetupFinished && !isChecklistRequested) {
 		return (
 			<Dashboard
 				useCases={useCases}
+				isAdmin={isAdmin}
+				useCasesWithRules={useCasesWithRules}
+				useCasesInGraph={useCasesInGraph}
 				graphSummaries={graphSummaries}
 				probedUseCaseIds={probedUseCaseIds}
-				isGraphSummaryPending={isGraphSummaryPending}
+				pendingGraphSummaryIds={pendingGraphSummaryIds}
+				isUseCasesPending={isUseCasesPending}
 				statuses={statuses}
 				isChecking={isChecking}
 				refresh={refresh}
@@ -134,7 +131,10 @@ const HomePage = () => {
 		// flex-1 container inside a screen-height column, so 100% resolves - and min-,
 		// not fixed height, lets a long checklist keep growing into the container's scroll.
 		<div className='box-border min-h-full w-full bg-slate-50 font-sans text-base leading-normal text-slate-900 antialiased'>
-			<SetupCompleteDialog open={isSetupComplete && !acknowledged} onAcknowledge={acknowledge} />
+			<SetupCompleteDialog
+				open={isSetupComplete && !acknowledged && !isNonAdmin}
+				onAcknowledge={acknowledge}
+			/>
 
 			<div className='mx-auto max-w-4xl px-6 py-10'>
 				{/* Wraps instead of switching direction at a breakpoint. A base utility

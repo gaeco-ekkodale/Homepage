@@ -111,9 +111,42 @@ export const countGuidelines = ({ baseUrl, token, signal }: ProbeArgs): Promise<
 export const countOntologies = ({ baseUrl, token, signal }: ProbeArgs): Promise<number> =>
 	countArray(baseUrl, '/Ontologies', token, signal)
 
-/** Step 3 - number of configured access rights (AccessService). */
-export const countAccessRights = ({ baseUrl, token, signal }: ProbeArgs): Promise<number> =>
-	countArray(baseUrl, '/api/AccessRights', token, signal)
+/** Which use cases have access rules, as far as the caller is concerned. */
+export type AccessRuleUseCases = {
+	/** The caller administers the rights: it sees every use case and can set up the missing rights. */
+	isAdmin: boolean
+	/**
+	 * For an admin the use cases in which any user group has rules, otherwise those of the
+	 * caller's groups. Lower case, so they compare with any spelling of the same id.
+	 */
+	useCaseIds: ReadonlySet<string>
+}
+
+/**
+ * Step 3 - the use cases with access rules (AccessService). Answered in the service's
+ * database without reading a single right, so it stays cheap however many rights expand.
+ */
+export const getAccessRuleUseCases = async ({
+	baseUrl,
+	token,
+	signal,
+}: ProbeArgs): Promise<AccessRuleUseCases> => {
+	const payload = (await getJson(baseUrl, '/api/AccessRules/usecases', token, signal)) as {
+		isAdmin?: unknown
+		useCaseIds?: unknown
+	} | null
+	if (typeof payload?.isAdmin !== 'boolean' || !Array.isArray(payload.useCaseIds)) {
+		throw new ProbeError('malformed', 'Expected isAdmin and useCaseIds')
+	}
+	return {
+		isAdmin: payload.isAdmin,
+		useCaseIds: new Set(
+			payload.useCaseIds
+				.filter((id): id is string => typeof id === 'string')
+				.map(id => id.toLowerCase()),
+		),
+	}
+}
 
 export type UseCaseSummary = {
 	id: string
@@ -149,29 +182,44 @@ export const getUseCases = async ({
 		}))
 }
 
+/**
+ * The ids (lower case) of the use cases the Instance app opens for the caller (InstanceService
+ * `GET /api/UseCases`): those assigned to it in Platform Config in which the caller's user groups
+ * have rights. It refuses every other use case.
+ */
+export const getInstanceUseCaseIds = async ({
+	baseUrl,
+	token,
+	signal,
+}: ProbeArgs): Promise<ReadonlySet<string>> => {
+	const payload = await getJson(baseUrl, '/api/UseCases', token, signal)
+	if (!Array.isArray(payload)) {
+		throw new ProbeError('malformed', 'Expected a JSON array')
+	}
+	return new Set(
+		payload
+			.map(entry => (entry as { id?: unknown })?.id)
+			.filter((id): id is string => typeof id === 'string' && id.length > 0)
+			.map(id => id.toLowerCase())
+	)
+}
+
 /** How many instances of one classification a use case's graph holds. */
 export type ClassificationCount = { name: string; count: number }
 
-/**
- * What one use case's graph contains. Everything here comes out of a single request, so
- * the dashboard costs no more than the plain instance count the checklist already needed.
- */
+/** What one use case's graph contains, as far as the caller may read it. */
 export type GraphSummary = {
 	instanceCount: number
-	relationCount: number
 	/** Descending by count. Not truncated here - the view decides how many to show. */
 	classifications: ClassificationCount[]
 }
-
-/** Classification of an instance the service did not name. */
-const UNNAMED_CLASSIFICATION = 'Unclassified'
 
 /**
  * What one use case's graph holds. Not part of the setup - this is the content the start
  * page leads into once the three setup steps are done.
  *
- * The instance graph is only addressable per use case (`GET /{useCaseId}/Instances/graph`),
- * which is why this probe depends on the use case list.
+ * Counted by the InstanceService (`GET /{useCaseId}/Navigation/classificationCounts`), so
+ * the graph itself is never loaded: a large one would take seconds and hundreds of MB.
  */
 export const summariseUseCaseGraph = async (
 	useCaseId: string,
@@ -179,31 +227,26 @@ export const summariseUseCaseGraph = async (
 ): Promise<GraphSummary> => {
 	const payload = await getJson(
 		baseUrl,
-		`/${encodeURIComponent(useCaseId)}/Instances/graph`,
+		`/${encodeURIComponent(useCaseId)}/Navigation/classificationCounts`,
 		token,
 		signal
 	)
-	const instances = (payload as { instances?: unknown })?.instances
-	if (!Array.isArray(instances)) {
-		throw new ProbeError('malformed', 'Graph response contained no instance list')
-	}
-	// A graph with nodes but no relations is normal, so a missing list is not an error here.
-	const relations = (payload as { relations?: unknown })?.relations
-	const relationCount = Array.isArray(relations) ? relations.length : 0
-
-	const countsByClassification = new Map<string, number>()
-	for (const instance of instances) {
-		const rawName = (instance as { classificationName?: unknown })?.classificationName
-		const name =
-			typeof rawName === 'string' && rawName.trim().length > 0
-				? rawName.trim()
-				: UNNAMED_CLASSIFICATION
-		countsByClassification.set(name, (countsByClassification.get(name) ?? 0) + 1)
+	if (!Array.isArray(payload)) {
+		throw new ProbeError('malformed', 'Expected a JSON array')
 	}
 
-	const classifications = [...countsByClassification.entries()]
-		.map(([name, count]) => ({ name, count }))
+	const classifications = payload
+		.map(entry => entry as { classificationId?: unknown; name?: unknown; count?: unknown })
+		.filter(entry => typeof entry?.count === 'number' && entry.count > 0)
+		.map(entry => {
+			const name = typeof entry.name === 'string' ? entry.name.trim() : ''
+			const id = typeof entry.classificationId === 'string' ? entry.classificationId : ''
+			return { name: name || id, count: entry.count as number }
+		})
 		.sort((left, right) => right.count - left.count || left.name.localeCompare(right.name))
 
-	return { instanceCount: instances.length, relationCount, classifications }
+	return {
+		instanceCount: classifications.reduce((sum, classification) => sum + classification.count, 0),
+		classifications,
+	}
 }

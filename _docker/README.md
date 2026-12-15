@@ -1,23 +1,12 @@
-# Homepage Service
+# Homepage
 
-Der Homepage Service stellt die Startseite der Gaeco-Shell als Micro-Frontend bereit. Er zeigt eine
-Getting-Started-Checkliste in vier Schritten und leitet den Status jedes Schritts live aus den
-beteiligten Diensten ab (Guideline, Ontology, UseCase, Access, Instance). Es wird kein Fortschritt
-gespeichert.
+The start page of the gaeco shell, as a micro-frontend. For an admin of a new platform it shows a
+setup checklist of three steps (data model, use case, access rights) whose status it reads live from
+the Guideline, Ontology, UseCase and Access services; afterwards, and for everyone else, the user's
+use cases with what their graph holds. It stores no data.
 
-## Enthaltene Dienste
+- **homepage-client**: the micro-frontend, mounted at `MOUNT_ROUTE`.
 
-- **Homepage Client** (`homepage-client`) – React-Frontend, eingebunden unter dem Pfad `MOUNT_ROUTE`
-
-## Besonderheit
-
-Die Label-Id `app.mfe.id` **muss** die Zeichenfolge `homepage` enthalten. Der PluginHost erkennt das
-Startseiten-Plugin per Substring-Match auf der Plugin-Id und rendert es unter der Route `/` anstelle
-seiner eingebauten Startseite.
-
-## Statusermittlung
-
-Die Service-Hostnames sind optional. Ist einer nicht gesetzt, bleibt der betreffende Schritt auf
-"status unknown" – Link und Erklärung werden weiterhin angezeigt. Ist ein Dienst gesetzt, aber nicht
-erreichbar, wird das als "not reachable" ausgewiesen und nicht mit "noch nichts konfiguriert"
-verwechselt.
+The client id `core-homepage` must contain `homepage`: the PluginHost renders the plugin whose id
+contains it at `/`, in place of its built-in start page. A service that does not answer is shown as
+not reachable, not as a step not done.

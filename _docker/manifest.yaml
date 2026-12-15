@@ -8,7 +8,7 @@
 # via any medium, is strictly prohibited except as expressly permitted
 # under that license.
 
-packageId: homepage-service
+packageId: core-homepage
 version: 1.0.0
 name: Homepage Service
 description: "Gaeco Homepage Service - Start page micro-frontend with a live getting-started checklist for the Gaeco platform."
@@ -16,8 +16,8 @@ dockerComposeFile: "docker-compose.yml"
 envSchemaFile: ".env.schema.yaml"
 iconFile: "homepage.svg"
 readmeFile: "README.md"
-documentationUrl: "https://dev.azure.com/ekkodale/gaeco/_wiki/wikis/Homepage%20Wiki?wikiVersion=GBdev&pagePath=/developer"
-repositoryUrl: "https://dev.azure.com/ekkodale/gaeco/_git/Homepage"
+documentationUrl: "https://github.com/gaeco-ekkodale/Homepage/tree/main/docs"
+repositoryUrl: "https://github.com/gaeco-ekkodale/Homepage"
 isPrivate: true
 tags:
   - gaeco

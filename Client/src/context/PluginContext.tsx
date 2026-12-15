@@ -10,7 +10,7 @@
 
 import React, { createContext, useContext, useMemo } from "react";
 import { PluginProps } from "./PluginProps";
-import { SnackbarContextType, useSnackbar as useLocalSnackbar } from "./SnackbarProvider";
+import { SnackbarContextType, showSnackbar } from "./snackbar";
 
 type PluginContextType = {
 	showSnackbar: SnackbarContextType;
@@ -22,13 +22,11 @@ export const PluginContextProvider: React.FC<{
 	pluginProps?: PluginProps;
 	children: React.ReactNode;
 }> = ({ pluginProps, children }) => {
-	const localSnackbar = useLocalSnackbar();
-
 	const value = useMemo<PluginContextType>(
 		() => ({
-			showSnackbar: pluginProps?.showSnackbar ?? localSnackbar,
+			showSnackbar: pluginProps?.showSnackbar ?? showSnackbar,
 		}),
-		[pluginProps?.showSnackbar, localSnackbar]
+		[pluginProps?.showSnackbar]
 	);
 
 	return (

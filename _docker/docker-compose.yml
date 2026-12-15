@@ -11,13 +11,11 @@
 services:
   homepage-client:
     image: ${IMAGE_BASE_PATH}/homepage-client:${HOMEPAGE_CLIENT_TAG}
-    expose:
-      - 80
+    restart: unless-stopped
     environment:
       VITE_MOUNT_PATH: ${MOUNT_ROUTE}
-      # Service URLs the readiness checklist probes. Each one is optional: an unset
-      # variable degrades the matching step to "status unknown" instead of breaking
-      # the page.
+      # Service URLs the readiness checklist probes; a service that does not answer shows
+      # "not reachable" for its step.
       VITE_GUIDELINE_API_URL: https://${GUIDELINE_SERVER_HOSTNAME}
       VITE_ONTOLOGY_API_URL: https://${ONTOLOGY_SERVER_HOSTNAME}
       VITE_USECASE_API_URL: https://${USECASE_SERVER_HOSTNAME}
@@ -25,7 +23,6 @@ services:
       VITE_INSTANCE_API_URL: https://${INSTANCE_SERVER_HOSTNAME}
       # Routes the steps link to - must match each module's own MOUNT_ROUTE.
       VITE_PLATFORMCONFIG_ROUTE: ${PLATFORMCONFIG_ROUTE}
-      VITE_USECASE_ROUTE: ${USECASE_ROUTE}
       VITE_ACCESS_ROUTE: ${ACCESS_ROUTE}
       VITE_INSTANCE_ROUTE: ${INSTANCE_ROUTE}
       # Demo data is a local-deployment affordance only; off unless explicitly enabled.
@@ -33,9 +30,12 @@ services:
     networks:
       - gaeco-network
     labels:
-      # The id MUST contain "homepage": PluginHost detects the start page plugin by
-      # substring match on the plugin id and renders it at route "/".
-      "app.mfe.id": "app-homepage"
+      # The client id, also in the plugin id core-homepage/App. It MUST contain "homepage": the
+      # PluginHost detects the start page plugin by substring match and renders it at route "/".
+      "app.client": "core-homepage"
+      # The servers the start page reads besides its own client (VITE_*_API_URL above): its
+      # exchanged token names them in aud.
+      "app.client.audiences": "core-access,core-guideline,core-instance,core-ontology,core-use-case"
       "app.mfe.displayName": "Homepage Client"
       "app.mfe.description": "Homepage Client Application"
       "app.mfe.iconPath": "/homepage.svg"

@@ -8,7 +8,7 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 /**
  * Bump when the completion dialog changes enough that people should see it again.
@@ -32,13 +32,9 @@ const read = (): boolean => {
  * checklist returns on its own even though the dialog was acknowledged once.
  */
 export const useSetupAcknowledged = () => {
-	// Assume acknowledged until localStorage has been read, so the dialog cannot flash
-	// for someone who dismissed it long ago.
-	const [acknowledged, setAcknowledged] = useState(true)
-
-	useEffect(() => {
-		setAcknowledged(read())
-	}, [])
+	// Read localStorage synchronously on the first render, so the dialog cannot flash for
+	// someone who dismissed it long ago.
+	const [acknowledged, setAcknowledged] = useState(read)
 
 	const acknowledge = useCallback(() => {
 		setAcknowledged(true)

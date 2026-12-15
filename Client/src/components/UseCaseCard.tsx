@@ -9,7 +9,9 @@
 // under that license.
 
 import { Link } from 'react-router-dom'
+import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
+import LockOpenRoundedIcon from '@mui/icons-material/LockOpenRounded'
 
 import { GraphSummary, UseCaseSummary } from '../api/probe'
 
@@ -26,8 +28,21 @@ export type UseCaseCardProps = {
 	summary: GraphSummary | undefined
 	/** True while the graph probe has not answered yet. */
 	isPending: boolean
-	/** Base route of the instance module; the use case is appended as a search param. */
-	instanceRoute: string
+	/**
+	 * Base route of the instance module; the use case is appended as a search param. Undefined
+	 * when the Instance app does not open the use case: the card then offers no way into it.
+	 */
+	instanceRoute?: string
+	/**
+	 * Set for an admin when the use case has no access rights yet: the rights page of the
+	 * Access module with this use case chosen. The card then says so and links there.
+	 */
+	setUpAccessRoute?: string
+	/**
+	 * Set for an admin when the Instance app does not open the use case although it has rights:
+	 * the use case in Platform Config, where the Instance app is assigned to it.
+	 */
+	assignAppsRoute?: string
 }
 
 const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
@@ -38,22 +53,31 @@ const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
  *
  * The point of the card is the link, not the numbers: it opens the graph with this use
  * case already selected, so the everyday start page is one click from the data instead of
- * being a status board. The counts come out of the request that link target needs anyway.
+ * being a status board. The counts are the InstanceService's per classification; each card
+ * fills in on its own as they arrive.
  */
-const UseCaseCard = ({ useCase, summary, isPending, instanceRoute }: UseCaseCardProps) => {
+const UseCaseCard = ({
+	useCase,
+	summary,
+	isPending,
+	instanceRoute,
+	setUpAccessRoute,
+	assignAppsRoute,
+}: UseCaseCardProps) => {
 	const title = useCase.name || 'Unnamed UseCase'
 	const isEmpty = summary?.instanceCount === 0
 	const shown = summary?.classifications.slice(0, MAX_CLASSIFICATIONS_SHOWN) ?? []
 	const hiddenCount = (summary?.classifications.length ?? 0) - shown.length
 
-	/** The counts line. Distinguishes "empty", "not read" and "still reading". */
+	/** The counts line. Distinguishes "not in the graph", "empty", "not read" and "still reading". */
 	const renderFacts = () => {
+		if (!instanceRoute) return <span className='text-slate-500'>Not available in the graph</span>
 		if (summary) {
 			if (isEmpty) return <span className='text-slate-500'>No instances yet</span>
 			return (
 				<span className='text-slate-600'>
 					{plural(summary.instanceCount, 'instance')} ·{' '}
-					{plural(summary.relationCount, 'relation')}
+					{plural(summary.classifications.length, 'classification')}
 				</span>
 			)
 		}
@@ -77,6 +101,19 @@ const UseCaseCard = ({ useCase, summary, isPending, instanceRoute }: UseCaseCard
 
 			<p className='mt-3 text-xs font-medium'>{renderFacts()}</p>
 
+			{setUpAccessRoute && (
+				<p className='mt-2 text-xs font-medium text-amber-700'>
+					No access rights yet - no user group can read or write its data.
+				</p>
+			)}
+
+			{!instanceRoute && !setUpAccessRoute && (
+				<p className='mt-2 text-xs font-medium text-amber-700'>
+					The Instances app does not open it: it is not assigned to the app, or your user groups
+					have no rights in it.
+				</p>
+			)}
+
 			{shown.length > 0 && (
 				<ul className='mt-3 flex list-none flex-wrap gap-1.5'>
 					{shown.map(classification => (
@@ -98,17 +135,37 @@ const UseCaseCard = ({ useCase, summary, isPending, instanceRoute }: UseCaseCard
 
 			{/* Pushed to the bottom so cards of differing height keep their links aligned. */}
 			<div className='mt-4 flex grow flex-wrap items-end gap-2'>
-				<Link
-					to={`${instanceRoute}?useCaseId=${encodeURIComponent(useCase.id)}`}
-					className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium transition ${
-						isEmpty
-							? 'bg-primary text-light hover:opacity-90'
-							: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-					}`}
-				>
-					{isEmpty ? 'Add data' : 'Open graph'}
-					<ArrowForwardRoundedIcon fontSize='inherit' aria-hidden='true' />
-				</Link>
+				{instanceRoute && (
+					<Link
+						to={`${instanceRoute}?useCaseId=${encodeURIComponent(useCase.id)}`}
+						className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium transition ${
+							isEmpty
+								? 'bg-primary text-light hover:opacity-90'
+								: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+						}`}
+					>
+						{isEmpty ? 'Add data' : 'Open graph'}
+						<ArrowForwardRoundedIcon fontSize='inherit' aria-hidden='true' />
+					</Link>
+				)}
+				{assignAppsRoute && (
+					<Link
+						to={assignAppsRoute}
+						className='border-primary text-primary hover:bg-primary/10 inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium transition'
+					>
+						<AppsRoundedIcon fontSize='inherit' aria-hidden='true' />
+						Assign apps
+					</Link>
+				)}
+				{setUpAccessRoute && (
+					<Link
+						to={setUpAccessRoute}
+						className='border-primary text-primary hover:bg-primary/10 inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium transition'
+					>
+						<LockOpenRoundedIcon fontSize='inherit' aria-hidden='true' />
+						Set up access rights
+					</Link>
+				)}
 			</div>
 		</li>
 	)

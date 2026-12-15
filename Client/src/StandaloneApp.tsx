@@ -9,13 +9,12 @@
 // under that license.
 
 import { UserManager, WebStorageStateStore } from 'oidc-client-ts'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { AuthProvider, useAuth } from 'react-oidc-context'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 
 import App from './App'
 import MockHostNavigation from './components/MockHostNavigation'
-import { SnackbarProvider } from './context/SnackbarProvider'
 
 // TODO: Set to true to enable authentication if the probed services are secured by Keycloak.
 const test_with_auth = false
@@ -60,30 +59,21 @@ const Loading = () => (
 
 const AuthenticatedApp = () => {
 	const auth = useAuth()
-	const [hasTriedSignin, setHasTriedSignin] = useState(false)
+	// A ref, not state: it only guards against a second redirect and must not re-render.
+	const hasTriedSignin = useRef(false)
 
 	useEffect(() => {
 		if (
 			test_with_auth &&
-			!(auth.isAuthenticated || auth.activeNavigator || auth.isLoading || hasTriedSignin)
+			!(auth.isAuthenticated || auth.activeNavigator || auth.isLoading || hasTriedSignin.current)
 		) {
 			void auth.signinRedirect()
-			setHasTriedSignin(true)
+			hasTriedSignin.current = true
 		}
-	}, [auth, hasTriedSignin])
+	}, [auth])
 
 	const ready = (auth.isAuthenticated && !!auth.user?.access_token) || !test_with_auth
-	const element = (
-		<MockHostLayout>
-			{ready ? (
-				<SnackbarProvider>
-					<App />
-				</SnackbarProvider>
-			) : (
-				<Loading />
-			)}
-		</MockHostLayout>
-	)
+	const element = <MockHostLayout>{ready ? <App /> : <Loading />}</MockHostLayout>
 
 	return (
 		<Routes>

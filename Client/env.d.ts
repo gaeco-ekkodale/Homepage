@@ -24,7 +24,6 @@ export const ENV_SCHEMA = {
 
 	// Routes the steps link to. Must match each module's own mount route.
 	VITE_PLATFORMCONFIG_ROUTE: '/platform-config',
-	VITE_USECASE_ROUTE: '/usecase',
 	VITE_ACCESS_ROUTE: '/access',
 	VITE_INSTANCE_ROUTE: '/instance',
 

@@ -406,3 +406,6 @@ _docker/*.zip
 .env.local
 .env.*.local
 !*.example
+
+# Output of the shared build (test results, coverage)
+/output

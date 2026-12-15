@@ -12,7 +12,7 @@
 // PluginProps Interface
 // ────────────────────────────────────────────────────────────
 
-import { SnackbarContextType } from "./SnackbarProvider"
+import { SnackbarContextType } from "./snackbar"
 
 /**
  * This 'interface' defines what props the Host passes
