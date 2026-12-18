@@ -32,7 +32,7 @@ platform, follow the [quick start](https://github.com/gaeco-ekkodale/gaeco).
 
 ## Develop locally
 
-Requirements: Node.js, Docker for the image, the .NET SDK only for the NUKE build.
+Requirements: Node.js, Docker for the image.
 
 ```bash
 cd _docker
